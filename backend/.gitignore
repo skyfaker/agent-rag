@@ -1,0 +1,54 @@
+# Environment variables and local secrets
+.env
+.env.*
+!.env.example
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.pytype/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+
+# Python virtual environments and package artifacts
+.venv/
+venv/
+env/
+ENV/
+.uv/
+.uv-cache/
+.uv-python/
+build/
+dist/
+*.egg-info/
+
+# VS Code and other IDE settings
+.vscode/
+.idea/
+*.iml
+
+# Local application data and databases
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/storage/
+data/logs/
+data/runtime-settings.json
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini

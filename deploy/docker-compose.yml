@@ -1,0 +1,162 @@
+services:
+  nginx:
+    image: nginx:1.27.3-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+      - api
+    networks: [agent-net]
+
+  frontend:
+    build: ../frontend
+    networks: [agent-net]
+
+  api:
+    build: ../backend
+    env_file: ../backend/.env
+    environment:
+      IMPORT_DIR: /data/import
+    volumes:
+      - ../data/import:/data/import:ro
+      - ../data/logs:/app/data/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    networks: [agent-net]
+
+  worker:
+    build: ../backend
+    command: uv run --no-sync celery -A app.workers.celery_app.celery_app worker --loglevel=INFO --concurrency=2
+    env_file: ../backend/.env
+    environment:
+      IMPORT_DIR: /data/import
+      DATABASE_URL: postgresql+asyncpg://agent:agent_password@host.docker.internal:15432/agentdb
+      REDIS_URL: redis://host.docker.internal:6379/0
+      MINIO_ENDPOINT: host.docker.internal:9000
+      ELASTICSEARCH_URL: http://host.docker.internal:9200
+      MILVUS_URI: http://host.docker.internal:19530
+      OPENAI_BASE_URL: http://host.docker.internal:8001/v1
+    volumes:
+      - ../data/import:/data/import:ro
+      - ../data/logs:/app/data/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [agent-net]
+
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: agent_password
+      POSTGRES_DB: agentdb
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "15432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agentdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [agent-net]
+
+  redis:
+    image: redis:7.4.1-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [agent-net]
+
+  minio:
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: change-me
+    volumes:
+      - minio-data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [agent-net]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.5
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [agent-net]
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.5
+    command: etcd --advertise-client-urls=http://0.0.0.0:2379 --listen-client-urls=http://0.0.0.0:2379 --data-dir=/etcd
+    volumes:
+      - etcd-data:/etcd
+    ports:
+      - "2379:2379"
+    networks: [agent-net]
+
+  milvus:
+    image: milvusdb/milvus:v2.4.15
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: change-me
+    volumes:
+      - milvus-data:/var/lib/milvus
+    ports:
+      - "19530:19530"
+    depends_on:
+      - etcd
+      - minio
+    networks: [agent-net]
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  elasticsearch-data:
+  milvus-data:
+  etcd-data:
+
+networks:
+  agent-net:
+    driver: bridge
